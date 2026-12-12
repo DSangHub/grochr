@@ -8,7 +8,7 @@ export default function CartDrawer({ cart, onClose, onUpdate, onRemove, onChecko
     <div className="drawer-backdrop" onClick={onClose}>
       <aside className="drawer" onClick={e => e.stopPropagation()}>
         <header>
-          <h2>Your cart</h2>
+          <h2>Unified Cart</h2>
           <button onClick={onClose}>✕</button>
         </header>
 
@@ -34,10 +34,10 @@ export default function CartDrawer({ cart, onClose, onUpdate, onRemove, onChecko
           </section>
         ))}
 
-        <footer>
+        <footer><p>Compare Uber and DoorDash delivery for your combined grocery list.</p><small>Demo only — not linked to your Uber Eats or DoorDash account.</small>
           <p>Subtotal: <strong>${cart.subtotal.toFixed(2)}</strong></p>
           <button disabled={!cart.items.length} onClick={onCheckout}>
-            Checkout &amp; compare delivery
+            Compare Uber &amp; DoorDash
           </button>
         </footer>
       </aside>

@@ -98,7 +98,7 @@ export default function App() {
         <div className="header-actions">
           {user ? <span className="user">{user.name}</span> : <button onClick={() => setShowAuth(true)}>Sign in</button>}
           <button className="cart-btn" onClick={() => setShowCart(true)}>
-            Cart · ${cart.subtotal.toFixed(2)} ({cart.items.reduce((s, i) => s + i.qty, 0)})
+            Unified Cart · ${cart.subtotal.toFixed(2)} ({cart.items.reduce((s, i) => s + i.qty, 0)})
           </button>
         </div>
       </header>
