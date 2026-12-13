@@ -96,7 +96,7 @@ export default function App() {
           </div>
         </div>
         <div className="header-actions">
-          {user ? <span className="user">{user.name}</span> : <button onClick={() => setShowAuth(true)}>Sign in</button>}
+          {user ? <><span className="user">{user.name}</span><button onClick={async()=>{try{if(user.id)await api.logout();clearToken();setUser(null);setCart({items:[],subtotal:0});}catch(e){flash(e.message);}}}>Sign out</button></> : <button onClick={() => setShowAuth(true)}>Sign in</button>}
           <button className="cart-btn" onClick={() => setShowCart(true)}>
             Unified Cart · ${cart.subtotal.toFixed(2)} ({cart.items.reduce((s, i) => s + i.qty, 0)})
           </button>
@@ -104,7 +104,7 @@ export default function App() {
       </header>
 
       <section className="hero"><div><span className="eyebrow">YOUR SMART GROCERY COMPANION</span><h2>Save time.<br/>Save money.</h2><p>Combine your purchases from different grocery stores at the lowest available prices. Compare specials, build one shopping cart and explore delivery options.</p><button onClick={async()=>{if(!user)await onGuest();document.getElementById('shop').scrollIntoView({behavior:'smooth'});}}>Start shopping</button><small>Multiple stores. One cart. More savings.</small></div><svg viewBox="0 0 320 280" role="img" aria-label="Red apple with an analog clock"><defs><linearGradient id="apple" x2="1" y2="1"><stop stopColor="#ff6754"/><stop offset="1" stopColor="#a81223"/></linearGradient></defs><ellipse cx="160" cy="258" rx="100" ry="12" fill="#ded9c9"/><path d="M160 66 C89 22 25 78 43 155 C55 220 105 270 160 244 C215 270 265 220 277 155 C295 78 231 22 160 66Z" fill="url(#apple)"/><path d="M160 68 Q155 35 174 15" stroke="#79502d" strokeWidth="10" fill="none" strokeLinecap="round"/><path d="M170 47 Q210 0 259 25 Q226 65 170 47" fill="#368b36"/><circle cx="160" cy="155" r="75" fill="#e0d8c8"/><circle cx="160" cy="155" r="66" fill="#fffdf5"/>{Array.from({length:12},(_,i)=><line key={i} x1="160" y1="96" x2="160" y2="106" stroke="#283b30" strokeWidth="3" transform={'rotate('+i*30+' 160 155)'}/>)}<path d="M123 128 L160 155 L202 121" fill="none" stroke="#283b30" strokeWidth="7" strokeLinecap="round"/><circle cx="160" cy="155" r="6" fill="#b91e2d"/></svg></section>
-      <WeeklyEssentials onOrder={orderWeekly}/>
+      <WeeklyEssentials key={user?.id||'guest'} account={Boolean(user?.id)} onOrder={orderWeekly}/>
       <p className="banner">Demo mode — sample grocery prices and delivery estimates. No live orders or payments.</p><section className="controls" id="shop">
         <input
           placeholder="Search products (e.g. chicken, milk, coffee)…"
