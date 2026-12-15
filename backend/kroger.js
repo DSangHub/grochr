@@ -1,0 +1,141 @@
+import { randomBytes, createHash } from 'node:crypto';
+
+const sha = value => createHash('sha256').update(value).digest('hex');
+const authSession = req => sha(req.get('authorization').slice(7));
+const positivePrice = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
+class ProviderError extends Error {
+  constructor(phase, status) { super('Kroger ' + phase + ' failed'); this.phase=phase; this.status=status; }
+}
+
+export function createKroger(env=process.env, fetcher=fetch) {
+  const mode=env.KROGER_ENVIRONMENT;
+  const base=mode==='certification'?'https://api-ce.kroger.com/v1':mode==='production'?'https://api.kroger.com/v1':null;
+  const redirect=env.KROGER_REDIRECT_URI;
+  const configured=Boolean(base && env.KROGER_CLIENT_ID && env.KROGER_CLIENT_SECRET && redirect==='https://grochr-api-production.up.railway.app/api/kroger/callback');
+  let catalog, pending;
+  async function request(path, options, phase) {
+    if(!configured) throw new ProviderError('configuration',503);
+    let response;
+    try { response=await fetcher(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(12000)}); }
+    catch { throw new ProviderError(phase,502); }
+    if(!response.ok) throw new ProviderError(phase,response.status);
+    if(response.status===204) return null;
+    try { return await response.json(); } catch { throw new ProviderError(phase,502); }
+  }
+  async function token(parameters) {
+    const data=await request('/connect/oauth2/token',{
+      method:'POST',headers:{'Authorization':'Basic '+Buffer.from(env.KROGER_CLIENT_ID+':'+env.KROGER_CLIENT_SECRET).toString('base64'),'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},
+      body:new URLSearchParams(parameters)
+    },'token');
+    if(typeof data.access_token!=='string'||!data.access_token||!Number.isFinite(Number(data.expires_in))||Number(data.expires_in)<=0)throw new ProviderError('token',502);
+    return {value:data.access_token,expires:Date.now()+Math.max(0,Number(data.expires_in)-30)*1000};
+  }
+  async function catalogToken() {
+    if(catalog?.expires>Date.now())return catalog.value;
+    if(!pending)pending=token({grant_type:'client_credentials',scope:'product.compact'}).then(t=>catalog=t).finally(()=>pending=null);
+    return (await pending).value;
+  }
+  async function get(path, params, phase) {
+    const access=await catalogToken();
+    return request(path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+access,Accept:'application/json'}},phase);
+  }
+  async function locations(zip) {
+    const data=await get('/locations',{'filter.zipCode.near':zip,'filter.radiusInMiles':'25','filter.limit':'12'},'locations');
+    if(!Array.isArray(data?.data))throw new ProviderError('locations',502);
+    return data.data.map(x=>({id:String(x.locationId||''),name:String(x.name||x.chain||'Kroger store'),chain:String(x.chain||''),address:[x.address?.addressLine1,x.address?.city,x.address?.state,x.address?.zipCode].filter(Boolean).join(', ')})).filter(x=>/^\d{6,12}$/.test(x.id));
+  }
+  async function products(location, term) {
+    const data=await get('/products',{'filter.locationId':location,'filter.term':term,'filter.limit':'30'},'products');
+    if(!Array.isArray(data?.data))throw new ProviderError('products',502);
+    return data.data.map(x=>{
+      const item=x.items?.[0];
+      const regular=positivePrice(item?.price?.regular),promo=positivePrice(item?.price?.promo);
+      // A zero promotional price is commonly a missing promotion; never invent a sale.
+      const price=promo!==null&&promo>0&&(regular===null||promo<regular)?promo:regular;
+      const image=x.images?.find(i=>i.perspective==='front')?.sizes?.find(s=>s.size==='medium')?.url;
+      return {upc:String(x.upc||''),name:String(x.description||'Product'),brand:String(x.brand||''),size:String(item?.size||''),price,regular,delivery:item?.fulfillment?.delivery===true,pickup:item?.fulfillment?.curbside===true,image:typeof image==='string'&&image.startsWith('https://')?image:null};
+    }).filter(x=>/^\d{13}$/.test(x.upc));
+  }
+  function authorizationUrl(state) {
+    if(!configured)throw new ProviderError('configuration',503);
+    return base+'/connect/oauth2/authorize?'+new URLSearchParams({client_id:env.KROGER_CLIENT_ID,redirect_uri:redirect,response_type:'code',scope:'cart.basic:write',state});
+  }
+  const exchange=code=>token({grant_type:'authorization_code',code,redirect_uri:redirect});
+  const add=(access,items)=>request('/cart/add',{method:'PUT',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({items})},'cart');
+  return {configured,mode,locations,products,authorizationUrl,exchange,add};
+}
+
+export function mountKroger(app, db, authMiddleware, client=createKroger()) {
+  const states=new Map(), connections=new Map(), sending=new Set(), attempts=new Map();
+  // Keep OAuth access tokens only in this service's memory, scoped to the current Grochr login.
+  const prune=()=>{
+    const now=Date.now();
+    for(const map of [states,connections,attempts]) for(const [key,value] of map)if(value.expires<=now)map.delete(key);
+  };
+  const sweep=setInterval(prune,60000);sweep.unref();
+  const fail=(res,e)=>{console.warn('Kroger request:',e.phase||'internal',e.status||500);return res.status(e.status===429?429:502).json({error:e.status===429?'Kroger request limit reached. Try later.':'Kroger '+(e.phase||'service')+' unavailable. No sample prices substituted.'});};
+  const wrap=fn=>async(req,res)=>{try{if(!client.configured)return res.status(503).json({error:'Kroger API is not configured'});prune();await fn(req,res);}catch(e){fail(res,e);}};
+  const limit=(req,res,next)=>{
+    prune();const key=authSession(req),count=attempts.get(key)||{value:0,expires:Date.now()+60000};
+    if(++count.value>40)return res.status(429).json({error:'Please wait before trying again.'});
+    attempts.set(key,count);next();
+  };
+  // This callback must precede the normal bearer-auth middleware. The expiring state is the one-time credential.
+  app.get('/api/kroger/callback',async(req,res)=>{
+    prune();
+    const state=typeof req.query.state==='string'&&/^[a-f0-9]{64}$/.test(req.query.state)?sha(req.query.state):'';
+    const record=states.get(state);states.delete(state);
+    if(!record)return res.status(400).type('text').send('Invalid or expired Kroger authorization. Return to Grochr and start again.');
+    if(req.query.error||typeof req.query.code!=='string'||!req.query.code||req.query.code.length>2048)return res.status(400).type('text').send('Kroger connection was not completed. Return to Grochr.');
+    try{
+      const session=await db.query('SELECT 1 FROM sessions WHERE token_hash=$1 AND customer_id=$2 AND expires_at>now()',[record.session,record.customer]);
+      if(!session.rowCount)return res.status(401).type('text').send('Grochr login expired. Start again.');
+      const access=await client.exchange(req.query.code);connections.set(record.session,access);
+      return res.type('text').send('Kroger account connected. Return to your Grochr tab and select Check connection. No groceries have been ordered.');
+    }catch(e){console.warn('Kroger authorization:',e.phase||'internal',e.status||500);return res.status(502).type('text').send('Kroger authorization failed. Return to Grochr and try again.');}
+  });
+  app.get('/api/kroger/status',authMiddleware,limit,(req,res)=>{
+    const connected=connections.get(authSession(req))?.expires>Date.now();
+    res.json({configured:client.configured,environment:client.mode||null,connected:Boolean(connected)});
+  });
+  app.get('/api/kroger/locations',authMiddleware,limit,wrap(async(req,res)=>{
+    if(typeof req.query.zip!=='string'||!/^\d{5}$/.test(req.query.zip))return res.status(400).json({error:'Enter a five-digit US ZIP code'});
+    res.json({environment:client.mode,locations:await client.locations(req.query.zip)});
+  }));
+  app.get('/api/kroger/products',authMiddleware,limit,wrap(async(req,res)=>{
+    const {location,term}=req.query;
+    if(typeof location!=='string'||!/^\d{6,12}$/.test(location)||typeof term!=='string'||!term.trim()||term.length>100)return res.status(400).json({error:'Select a store and enter a product name'});
+    res.json({environment:client.mode,products:await client.products(location,term.trim())});
+  }));
+  app.post('/api/kroger/authorize',authMiddleware,limit,wrap(async(req,res)=>{
+    const session=authSession(req),state=randomBytes(32).toString('hex');
+    for(const [key,record] of states)if(record.session===session)states.delete(key);
+    states.set(sha(state),{session,customer:req.customer,expires:Date.now()+10*60*1000});
+    res.json({url:client.authorizationUrl(state)});
+  }));
+  app.post('/api/kroger/disconnect',authMiddleware,limit,(req,res)=>{
+    const session=authSession(req);connections.delete(session);
+    for(const [key,value] of states)if(value.session===session)states.delete(key);
+    res.json({connected:false});
+  });
+  app.put('/api/kroger/cart',authMiddleware,limit,wrap(async(req,res)=>{
+    const key=authSession(req),connection=connections.get(key),items=req.body?.items;
+    if(!connection||connection.expires<=Date.now())return res.status(401).json({error:'Connect your Kroger account again'});
+    if(!Array.isArray(items)||items.length<1||items.length>50||items.some(x=>!x||typeof x.upc!=='string'||!/^\d{13}$/.test(x.upc)||!Number.isInteger(x.quantity)||x.quantity<1||x.quantity>99||!['PICKUP','DELIVERY'].includes(x.modality))||new Set(items.map(x=>x.upc)).size!==items.length)return res.status(400).json({error:'Invalid Kroger cart items'});
+    if(sending.has(key))return res.status(409).json({error:'A cart submission is already in progress'});
+    sending.add(key);
+    try{await client.add(connection.value,items.map(({upc,quantity,modality})=>({upc,quantity,modality})));res.json({ok:true,environment:client.mode});}
+    catch(e){if(e.status===401)connections.delete(key);console.warn('Kroger cart:',e.phase||'internal',e.status||500);res.status(502).json({error:'Cart transfer was not confirmed. Check your Kroger cart before retrying to avoid duplicates.'});}
+    finally{sending.delete(key);}
+  }));
+}
+
+export async function checkKroger(client=createKroger()) {
+  if(!client.configured){console.info('Kroger check: not configured');return;}
+  // Read-only startup check, certification only; no customer login or cart writes.
+  if(client.mode!=='certification')return;
+  try{const stores=await client.locations('45202');
+    console.info('Kroger certification: locations OK; returned '+stores.length);
+    if(stores.length){const products=await client.products(stores[0].id,'milk');console.info('Kroger certification: products OK; returned '+products.length+' ('+products.filter(p=>p.price!==null).length+' priced)');}
+  }catch(e){console.warn('Kroger certification check:',e.phase||'internal',e.status||500);}
+}

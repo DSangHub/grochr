@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createKroger,mountKroger} from './kroger.js';
+const env={KROGER_ENVIRONMENT:'certification',KROGER_CLIENT_ID:'test-client',KROGER_CLIENT_SECRET:'test-secret',KROGER_REDIRECT_URI:'https://grochr-api-production.up.railway.app/api/kroger/callback'};
+const json=x=>new Response(JSON.stringify(x),{status:200});
+test('certification catalog uses correct host, scope, location, and returned price',async()=>{
+  const requests=[];
+  const c=createKroger(env,async(url,options)=>{
+    requests.push([url,options]);
+    if(url.includes('/oauth2/token'))return json({access_token:'catalog',expires_in:3600});
+    if(url.includes('/locations'))return json({data:[{locationId:'01400751',name:'Kroger',address:{city:'Cincinnati'}}]});
+    return json({data:[{upc:'0001111040101',description:'Milk',items:[{size:'1 gal',price:{regular:4.99,promo:3.49}}]},{upc:'0001111040102',description:'No price',items:[{}]}]});
+  });
+  assert.equal(c.configured,true);
+  const stores=await c.locations('45202');assert.equal(stores[0].id,'01400751');
+  const products=await c.products(stores[0].id,'milk');assert.equal(products[0].price,3.49);assert.equal(products[1].price,null);
+  assert.equal(requests.length,3);assert.match(requests[0][0],/^https:\/\/api-ce\.kroger\.com\//);assert.equal(requests[0][1].body.get('scope'),'product.compact');
+  assert.equal(new URL(requests[2][0]).searchParams.get('filter.locationId'),'01400751');
+});
+test('customer OAuth and cart use independent credentials and a write-only scope',async()=>{
+  const requests=[];
+  const c=createKroger(env,async(url,options)=>{requests.push([url,options]);return url.endsWith('/cart/add')?new Response(null,{status:204}):json({access_token:'customer-token',expires_in:300});});
+  const url=new URL(c.authorizationUrl('unique-state'));
+  assert.equal(url.searchParams.get('scope'),'cart.basic:write');assert.equal(url.searchParams.get('state'),'unique-state');assert.equal(url.searchParams.has('client_secret'),false);
+  const access=await c.exchange('one-time-code');
+  await c.add(access.value,[{upc:'0001111040101',quantity:2,modality:'PICKUP'}]);
+  assert.equal(requests[0][1].body.get('grant_type'),'authorization_code');assert.equal(requests[1][1].method,'PUT');assert.equal(requests[1][1].headers.Authorization,'Bearer customer-token');
+});
+test('fails closed on config errors and avoids fallback prices',async()=>{
+  assert.equal(createKroger({...env,KROGER_ENVIRONMENT:'typo'}).configured,false);
+  const c=createKroger(env,async()=>new Response('denied',{status:401}));
+  await assert.rejects(c.locations('45202'),e=>e.status===401&&e.phase==='token');
+});
+
+test('callback state is single-use and cart demands a connected session and valid quantities',async()=>{
+ const routes=new Map(),app=Object.fromEntries(['get','post','put'].map(method=>[method,(path,...handlers)=>routes.set(method+' '+path,handlers)]));
+ const db={query:async()=>({rowCount:1})};
+ const calls=[];
+ const client={configured:true,mode:'certification',authorizationUrl:state=>'https://example.test/?state='+state,exchange:async code=>({value:'linked-token',expires:Date.now()+100000}),add:async(...args)=>{calls.push(args);}};
+ const auth=(req,res,next)=>next();
+ mountKroger(app,db,auth,client);
+ async function call(method,path,{query={},body={},token='a'.repeat(64)}={}){
+   const req={query,body,customer:'1',get:()=> 'Bearer '+token};
+   const res={code:200,data:null,status(code){this.code=code;return this;},type(){return this;},json(data){this.data=data;return this;},send(data){this.data=data;return this;}};
+   const handlers=routes.get(method+' /api/kroger/'+path);
+   async function next(i=0){if(handlers[i])await handlers[i](req,res,()=>next(i+1));}
+   await next();await new Promise(resolve=>setImmediate(resolve));return res;
+ }
+ const items=[{upc:'0001111040101',quantity:1,modality:'PICKUP'}];
+ assert.equal((await call('put','cart',{body:{items}})).code,401);
+ const authRes=await call('post','authorize');const state=new URL(authRes.data.url).searchParams.get('state');
+ assert.equal((await call('get','callback',{query:{state,code:'test'}})).code,200);
+ assert.equal((await call('get','callback',{query:{state,code:'reused'}})).code,400);
+ assert.equal((await call('get','status')).data.connected,true);
+ assert.equal((await call('get','status',{token:'b'.repeat(64)})).data.connected,false);
+ assert.equal((await call('put','cart',{body:{items:[{...items[0],quantity:0}]}})).code,400);
+ assert.equal(calls.length,0);
+ assert.equal((await call('put','cart',{body:{items}})).data.ok,true);assert.equal(calls.length,1);
+ await call('post','disconnect');assert.equal((await call('get','status')).data.connected,false);
+});
