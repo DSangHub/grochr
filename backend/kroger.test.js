@@ -72,3 +72,30 @@ test('guest catalog middleware allows read-only searches but keeps authorization
  assert.equal(routes.get('put /api/kroger/cart')[0],auth);
  assert.equal(routes.get('get /api/kroger/status')[0],auth);
 });
+
+test('production catalog exclusively uses production credentials and host',async()=>{
+  assert.equal(createKroger({...env,KROGER_ENVIRONMENT:'production'}).configured,false);
+  const requests=[];
+  const prod={...env,KROGER_ENVIRONMENT:'production',KROGER_PRODUCTION_CLIENT_ID:'live-id',KROGER_PRODUCTION_CLIENT_SECRET:'live-secret'};
+  const fetcher=async(url,options)=>{requests.push([url,options]);return url.endsWith('/oauth2/token')?json({access_token:'live-catalog',expires_in:3500}):json({data:[]});};
+  const client=createKroger(prod,fetcher);
+  assert.equal(client.configured,true);
+  assert.equal(new URL(client.authorizationUrl('state')).searchParams.get('client_id'),'live-id');
+  await client.locations('93701');
+  assert.match(requests[0][0],/^https:\/\/api\.kroger\.com\/v1\//);
+  assert.equal(Buffer.from(requests[0][1].headers.Authorization.slice(6),'base64').toString(),'live-id:live-secret');
+  const cert=createKroger({...prod,KROGER_ENVIRONMENT:'certification'},fetcher);
+  assert.equal(new URL(cert.authorizationUrl('state')).searchParams.get('client_id'),'test-client');
+});
+
+test('production cart rejects requests without matching live-environment consent',async()=>{
+  const routes=new Map(),app=Object.fromEntries(['get','post','put'].map(method=>[method,(path,...handlers)=>routes.set(method+' '+path,handlers)]));
+  let writes=0;
+  const client={configured:true,mode:'production',add:async()=>{writes++;}};
+  mountKroger(app,{},(req,res,next)=>next(),client);
+  const handlers=routes.get('put /api/kroger/cart');
+  const res={code:200,status(code){this.code=code;return this;},json(payload){this.data=payload;return this;}};
+  const req={get:()=> 'Bearer '+'a'.repeat(64),body:{environment:'certification',items:[{upc:'0001111040101',quantity:1,modality:'PICKUP'}]}};
+  await handlers.at(-1)(req,res);
+  assert.equal(res.code,409);assert.equal(writes,0);
+});

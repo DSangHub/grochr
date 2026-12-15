@@ -1,5 +1,5 @@
 import express from 'express';
-import {mountKroger,checkKroger} from './kroger.js';
+import {mountKroger,checkConfiguredKroger} from './kroger.js';
 import helmet from 'helmet';
 import {rateLimit} from 'express-rate-limit';
 import pg from 'pg';
@@ -34,4 +34,4 @@ app.get('/api/'+path,async(req,res)=>{const r=await db.query('SELECT items FROM 
 app.put('/api/'+path,async(req,res)=>{const items=req.body?.items;if(!Array.isArray(items)||items.length>100||items.some(x=>!x||typeof x.name!=='string'||!x.name.trim()||x.name.length>150||!Number.isInteger(x.qty)||x.qty<1||x.qty>99))return res.status(400).json({error:'Invalid items'});if(table==='carts'&&items.some(x=>!Number.isInteger(x.productId)||x.productId<1))return res.status(400).json({error:'Invalid product ID'});const clean=items.map(({name,qty,productId})=>({name:name.trim(),qty,...(table==='carts'?{productId}:{})}));await db.query('INSERT INTO '+table+'(customer_id,items) VALUES($1,$2::jsonb) ON CONFLICT(customer_id) DO UPDATE SET items=EXCLUDED.items,updated_at=now()',[req.customer,JSON.stringify(clean)]);res.json({items:clean});});}
 app.post('/api/orders/checkout',(req,res)=>res.status(503).json({error:'Live checkout disabled'}));
 app.use((err,req,res,next)=>{console.error('Request failed',err.code||err.name);res.status(500).json({error:'Server error'});});
-app.listen(Number(process.env.PORT)||3000,'0.0.0.0',()=>{void checkKroger();});
+app.listen(Number(process.env.PORT)||3000,'0.0.0.0',()=>{void checkConfiguredKroger();});
