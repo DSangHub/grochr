@@ -58,3 +58,17 @@ test('callback state is single-use and cart demands a connected session and vali
  assert.equal((await call('put','cart',{body:{items}})).data.ok,true);assert.equal(calls.length,1);
  await call('post','disconnect');assert.equal((await call('get','status')).data.connected,false);
 });
+
+test('guest catalog middleware allows read-only searches but keeps authorization and cart protected',async()=>{
+ const routes=new Map(),app=Object.fromEntries(['get','post','put'].map(method=>[method,(path,...handlers)=>routes.set(method+' '+path,handlers)]));
+ const auth=(req,res,next)=>next(),perIp=(req,res,next)=>next(),quota=(req,res,next)=>next();
+ const client={configured:true,mode:'certification'};
+ mountKroger(app,{},auth,client,[perIp,quota]);
+ for(const path of ['/api/kroger/locations','/api/kroger/products']){
+  const handlers=routes.get('get '+path);
+  assert.equal(handlers[0],perIp);assert.equal(handlers[1],quota);assert.ok(!handlers.includes(auth));
+ }
+ assert.equal(routes.get('post /api/kroger/authorize')[0],auth);
+ assert.equal(routes.get('put /api/kroger/cart')[0],auth);
+ assert.equal(routes.get('get /api/kroger/status')[0],auth);
+});

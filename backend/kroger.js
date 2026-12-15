@@ -65,7 +65,7 @@ export function createKroger(env=process.env, fetcher=fetch) {
   return {configured,mode,locations,products,authorizationUrl,exchange,add};
 }
 
-export function mountKroger(app, db, authMiddleware, client=createKroger()) {
+export function mountKroger(app, db, authMiddleware, client=createKroger(), catalogMiddleware=[authMiddleware]) {
   const states=new Map(), connections=new Map(), sending=new Set(), attempts=new Map();
   // Keep OAuth access tokens only in this service's memory, scoped to the current Grochr login.
   const prune=()=>{
@@ -98,11 +98,12 @@ export function mountKroger(app, db, authMiddleware, client=createKroger()) {
     const connected=connections.get(authSession(req))?.expires>Date.now();
     res.json({configured:client.configured,environment:client.mode||null,connected:Boolean(connected)});
   });
-  app.get('/api/kroger/locations',authMiddleware,limit,wrap(async(req,res)=>{
+  app.get('/api/kroger/catalog-status',(req,res)=>res.json({configured:client.configured,environment:client.mode||null}));
+  app.get('/api/kroger/locations',...catalogMiddleware,wrap(async(req,res)=>{
     if(typeof req.query.zip!=='string'||!/^\d{5}$/.test(req.query.zip))return res.status(400).json({error:'Enter a five-digit US ZIP code'});
     res.json({environment:client.mode,locations:await client.locations(req.query.zip)});
   }));
-  app.get('/api/kroger/products',authMiddleware,limit,wrap(async(req,res)=>{
+  app.get('/api/kroger/products',...catalogMiddleware,wrap(async(req,res)=>{
     const {location,term}=req.query;
     if(typeof location!=='string'||!/^\d{6,12}$/.test(location)||typeof term!=='string'||!term.trim()||term.length>100)return res.status(400).json({error:'Select a store and enter a product name'});
     res.json({environment:client.mode,products:await client.products(location,term.trim())});
