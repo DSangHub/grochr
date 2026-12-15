@@ -4,15 +4,17 @@ const sha = value => createHash('sha256').update(value).digest('hex');
 const authSession = req => sha(req.get('authorization').slice(7));
 const positivePrice = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
 class ProviderError extends Error {
-  constructor(phase, status) { super('Kroger ' + phase + ' failed'); this.phase=phase; this.status=status; }
+  constructor(phase, status, oauthCode) { super('Kroger ' + phase + ' failed'); this.phase=phase; this.status=status; this.oauthCode=oauthCode; }
 }
 
 export function createKroger(env=process.env, fetcher=fetch) {
   const mode=env.KROGER_ENVIRONMENT;
   const base=mode==='certification'?'https://api-ce.kroger.com/v1':mode==='production'?'https://api.kroger.com/v1':null;
   const redirect=env.KROGER_REDIRECT_URI;
-  const clientId=mode==='production'?env.KROGER_PRODUCTION_CLIENT_ID:env.KROGER_CLIENT_ID;
-  const clientSecret=mode==='production'?env.KROGER_PRODUCTION_CLIENT_SECRET:env.KROGER_CLIENT_SECRET;
+  const rawId=mode==='production'?env.KROGER_PRODUCTION_CLIENT_ID:env.KROGER_CLIENT_ID;
+  const rawSecret=mode==='production'?env.KROGER_PRODUCTION_CLIENT_SECRET:env.KROGER_CLIENT_SECRET;
+  const clientId=typeof rawId==='string'?rawId.trim():'';
+  const clientSecret=typeof rawSecret==='string'?rawSecret.trim():'';
   const configured=Boolean(base && clientId && clientSecret && redirect==='https://grochr-api-production.up.railway.app/api/kroger/callback');
   let catalog, pending;
   async function request(path, options, phase) {
@@ -20,7 +22,16 @@ export function createKroger(env=process.env, fetcher=fetch) {
     let response;
     try { response=await fetcher(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(12000)}); }
     catch { throw new ProviderError(phase,502); }
-    if(!response.ok) throw new ProviderError(phase,response.status);
+    if(!response.ok){
+      let oauthCode;
+      if(phase==='token'){
+        // Do not emit response bodies or error descriptions, which could include secrets.
+        const body=await response.json().catch(()=>null);
+        const raw=body?.error??body?.errors?.error??body?.errors?.code;
+        if(typeof raw==='string'&&['invalid_client','invalid_scope','invalid_grant','invalid_request','unauthorized_client','unsupported_grant_type','access_denied'].includes(raw))oauthCode=raw;
+      }
+      throw new ProviderError(phase,response.status,oauthCode);
+    }
     if(response.status===204) return null;
     try { return await response.json(); } catch { throw new ProviderError(phase,502); }
   }
@@ -62,9 +73,10 @@ export function createKroger(env=process.env, fetcher=fetch) {
     if(!configured)throw new ProviderError('configuration',503);
     return base+'/connect/oauth2/authorize?'+new URLSearchParams({client_id:clientId,redirect_uri:redirect,response_type:'code',scope:'cart.basic:write',state});
   }
+  const verifyCredentials=async()=>{await token({grant_type:'client_credentials'});return true;};
   const exchange=code=>token({grant_type:'authorization_code',code,redirect_uri:redirect});
   const add=(access,items)=>request('/cart/add',{method:'PUT',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({items})},'cart');
-  return {configured,mode,locations,products,authorizationUrl,exchange,add};
+  return {configured,mode,locations,products,authorizationUrl,exchange,add,verifyCredentials};
 }
 
 export function mountKroger(app, db, authMiddleware, client=createKroger(), catalogMiddleware=[authMiddleware]) {
@@ -139,10 +151,14 @@ export async function checkKroger(client=createKroger()) {
   if(!client.configured){console.info(label+' check: not configured');return;}
   // Read-only startup verification; no OAuth customer login, cart writes or payments.
   const zip=client.mode==='production'?'93701':'45202';
+  if(client.mode==='production'){
+    try{await client.verifyCredentials();console.info(label+': unscoped credential token OK');}
+    catch(e){console.warn(label+': unscoped credential token failed',e.status||500,e.oauthCode||'no recognized OAuth error code');}
+  }
   try{const stores=await client.locations(zip);
     console.info(label+': locations OK for '+zip+'; returned '+stores.length);
     if(stores.length){const products=await client.products(stores[0].id,'milk');console.info(label+': products OK; returned '+products.length+' ('+products.filter(p=>p.price!==null).length+' priced)');}
-  }catch(e){console.warn(label+' check:',e.phase||'internal',e.status||500);}
+  }catch(e){console.warn(label+' scoped check:',e.phase||'internal',e.status||500,e.oauthCode||'no recognized OAuth error code');}
 }
 
 export async function checkConfiguredKroger(env=process.env) {
@@ -150,6 +166,7 @@ export async function checkConfiguredKroger(env=process.env) {
   // When certification remains active, verify the separately stored production credentials
   // with read-only calls before allowing the storefront to switch.
   if(env.KROGER_ENVIRONMENT==='certification'&&env.KROGER_PRODUCTION_CLIENT_ID&&env.KROGER_PRODUCTION_CLIENT_SECRET){
+    console.info('Kroger production credential diagnostics: same ID as certification='+String(env.KROGER_PRODUCTION_CLIENT_ID.trim()===env.KROGER_CLIENT_ID?.trim())+'; same secret as certification='+String(env.KROGER_PRODUCTION_CLIENT_SECRET.trim()===env.KROGER_CLIENT_SECRET?.trim())+'; leading/trailing whitespace='+String(env.KROGER_PRODUCTION_CLIENT_ID.trim()!==env.KROGER_PRODUCTION_CLIENT_ID||env.KROGER_PRODUCTION_CLIENT_SECRET.trim()!==env.KROGER_PRODUCTION_CLIENT_SECRET)+'; surrounding quotes='+String(/^["\']|["\']$/.test(env.KROGER_PRODUCTION_CLIENT_ID.trim())||/^["\']|["\']$/.test(env.KROGER_PRODUCTION_CLIENT_SECRET.trim())));
     await checkKroger(createKroger({...env,KROGER_ENVIRONMENT:'production'}));
   }
 }

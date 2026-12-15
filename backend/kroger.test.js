@@ -99,3 +99,15 @@ test('production cart rejects requests without matching live-environment consent
   await handlers.at(-1)(req,res);
   assert.equal(res.code,409);assert.equal(writes,0);
 });
+
+test('unscoped production diagnostic uses documented grant and reports safe error code',async()=>{
+ const prod={...env,KROGER_ENVIRONMENT:'production',KROGER_PRODUCTION_CLIENT_ID:' live-id ',KROGER_PRODUCTION_CLIENT_SECRET:' live-secret '};
+ const c=createKroger(prod,async(url,options)=>{
+  assert.equal(url,'https://api.kroger.com/v1/connect/oauth2/token');
+  assert.equal(options.body.get('grant_type'),'client_credentials');
+  assert.equal(options.body.has('scope'),false);
+  assert.equal(Buffer.from(options.headers.Authorization.slice(6),'base64').toString(),'live-id:live-secret');
+  return new Response(JSON.stringify({error:'invalid_client',error_description:'Do not log this text'}),{status:401});
+ });
+ await assert.rejects(c.verifyCredentials(),e=>e.status===401&&e.oauthCode==='invalid_client'&&!e.message.includes('Do not log'));
+});
