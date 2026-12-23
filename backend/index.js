@@ -1,5 +1,6 @@
 import express from 'express';
 import {mountFlyers} from './flyers.js';
+import {mountPickup} from './pickup.js';
 import {mountKroger,checkConfiguredKroger} from './kroger.js';
 import helmet from 'helmet';
 import {rateLimit} from 'express-rate-limit';
@@ -20,6 +21,7 @@ const hash=t=>createHash('sha256').update(t).digest('hex');
 const limiter=rateLimit({windowMs:15*60*1000,limit:20});
 await mountFlyers(app,db,requireCustomer);
 app.use(express.json({limit:'32kb'}));
+await mountPickup(app,db,requireCustomer);
 app.get('/health',async(req,res)=>{await db.query('SELECT 1');res.json({ok:true,database:'connected'});});
 app.use('/api/auth',limiter);
 async function session(res,user){const token=randomBytes(32).toString('hex');await db.query("INSERT INTO sessions VALUES($1,$2,now()+interval '7 days')",[hash(token),user.id]);res.json({token,user:{id:user.id,name:user.name,email:user.email}});}

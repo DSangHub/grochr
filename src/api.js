@@ -28,3 +28,16 @@ export const flyerApi={
   return r.blob();
  }
 };
+
+export const pickupApi={
+ config:()=>request('pickup/config'),
+ requests:()=>request('pickup/requests'),
+ create:body=>request('pickup/requests','POST',body),
+ customerAction:(id,body)=>request('pickup/requests/'+encodeURIComponent(id)+'/action','POST',body),
+ driver:()=>request('pickup/driver'),
+ apply:body=>request('pickup/driver/apply','POST',body),
+ driverAction:(id,body)=>request('pickup/driver/jobs/'+encodeURIComponent(id)+'/action','POST',body),
+ admin:()=>request('pickup/admin'),
+ adminDriver:(id,body)=>request('pickup/admin/drivers/'+encodeURIComponent(id),'POST',body),
+ adminRequest:(id,body)=>request('pickup/admin/requests/'+encodeURIComponent(id),'POST',body)
+};
