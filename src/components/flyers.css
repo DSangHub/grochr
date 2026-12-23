@@ -1,0 +1,26 @@
+.flyer-admin,.flyer-shop{color:#243e2f;margin:24px auto;padding:24px;border-radius:18px;background:#f5f2e4;max-width:1120px;box-sizing:border-box}
+.flyer-admin h2,.flyer-shop h2{margin:8px 0 12px;color:#244c30;font-size:clamp(26px,3vw,38px)}
+.flyer-admin h3,.flyer-shop h3{margin:0 0 12px;color:#274b31}
+.flyer-panel,.flyer-shop-results{background:#fff;border:1px solid #dfe6db;border-radius:14px;padding:20px;margin-top:16px}
+.flyer-admin input:not([type=checkbox]),.flyer-admin select,.flyer-shop input,.flyer-shop select{width:100%;box-sizing:border-box;border:1px solid #b8c7ba;border-radius:8px;padding:10px;background:#fff;color:#243e2f;font:inherit}
+.flyer-admin label,.flyer-shop label{display:flex;flex-direction:column;gap:6px;font-weight:600;min-width:0}
+.flyer-admin small,.flyer-shop small{font-size:.84rem;display:block;color:#56645a;margin-top:4px;line-height:1.45}
+.flyer-admin form{display:grid;gap:14px}
+.flyer-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:10px}
+.flyer-check{display:flex!important;flex-direction:row!important;gap:9px;align-items:flex-start;font-weight:400!important;margin:12px 0}
+.flyer-check input{width:auto;flex:0 0 auto;margin-top:3px}
+.flyer-topline,.flyer-row,.flyer-actions,.flyer-offer{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.flyer-admin button,.flyer-shop button,.flyer-buy-groups a{background:#397234;color:white;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font:inherit;font-weight:600;white-space:normal;text-decoration:none}
+.flyer-admin button:disabled,.flyer-shop button:disabled{opacity:.48;cursor:not-allowed}
+.flyer-admin .flyer-secondary,.flyer-shop .flyer-secondary{color:#305e35;background:#e6efe3;border:1px solid #bdd1ba}
+.flyer-status{display:inline-block;font-size:.78rem;color:#425549;padding:4px 8px;border-radius:14px;background:#e7ebe5;text-transform:capitalize}
+.flyer-status.good{background:#d7f0d6;color:#23572b}.flyer-status.warn{background:#fff0c6;color:#805a16}.flyer-error{color:#a72121!important}
+.flyer-row{padding:14px 0;border-top:1px solid #dde4da;align-items:flex-start}
+.flyer-review-list{max-height:65vh;overflow:auto}.flyer-review-list fieldset{border:1px solid #d8e2d5;border-radius:8px;padding:14px;margin:10px 0;min-width:0}
+.flyer-review-list legend{font-weight:600}
+.flyer-message{padding:12px;background:#eef3e8;border:1px solid #cbdcc5;border-radius:8px}
+.flyer-shop-intro{max-width:760px}.flyer-search{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:16px 0}.flyer-search label{flex:1;min-width:160px}
+.flyer-offers{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;max-height:560px;overflow:auto;margin:16px 0}
+.flyer-offer{border:1px solid #dce6db;border-radius:9px;padding:12px;align-items:flex-start}.flyer-offer>div:first-child{flex:1;min-width:120px}.flyer-offer strong{display:block;margin:5px 0}.flyer-offer-price{text-align:right}.flyer-conditions{color:#805a16!important}.flyer-buy-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:14px}.flyer-buy-groups>div{border:1px solid #dce6db;border-radius:10px;padding:12px;overflow-wrap:anywhere}.flyer-buy-groups h4{margin:0 0 8px}.flyer-buy-groups a{display:inline-block;margin:8px 0}
+.flyer-admin-link{text-align:center;margin:30px 0}.flyer-admin-link button{background:transparent;color:#315a39;border:1px solid #b8c7b5;border-radius:8px;padding:8px 14px}
+@media(max-width:600px){.flyer-admin,.flyer-shop{padding:14px;margin:14px 0}.flyer-form-grid{grid-template-columns:1fr}.flyer-panel,.flyer-shop-results{padding:12px}.flyer-offer-price{text-align:left}.flyer-review-list{max-height:none}.flyer-offers{grid-template-columns:1fr}}

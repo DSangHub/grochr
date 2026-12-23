@@ -14,3 +14,17 @@ const cartData=()=>({items:cart.map(x=>({...x})),subtotal:cart.reduce((s,x)=>s+x
 export const api={stores:async()=>stores,guestLogin:async()=>({token:'demo',user:{name:'Demo guest'}}),login:(email,password)=>request('auth/login','POST',{email,password}),register:(email,password,name)=>request('auth/register','POST',{email,password,name}),logout:()=>request('auth/logout','POST'),weekly:()=>request('weekly'),saveWeekly:items=>request('weekly','PUT',{items}),products:async({q='',category='',storeId=''}={})=>products.filter(p=>p.name.toLowerCase().includes(q.toLowerCase())&&(!category||p.category===category)&&(!storeId||String(p.store_id)===String(storeId))),cart:async()=>{await loadCart();return cartData();},addToCart:async(id,qty)=>{await loadCart();const p=products.find(x=>x.id===id);if(!p)return;const row=cart.find(x=>x.id===id);if(row)row.qty+=qty;else cart.push({...p,qty});await saveCart();},updateCartItem:async(id,qty)=>{await loadCart();if(qty<=0)cart=cart.filter(x=>x.id!==id);else{const row=cart.find(x=>x.id===id);if(row)row.qty=qty;}await saveCart();},removeCartItem:async(id)=>{await loadCart();cart=cart.filter(x=>x.id!==id);await saveCart();},quoteOrder:async()=>{await loadCart();const subtotal=cartData().subtotal;const groups=stores.filter(s=>cart.some(x=>x.store_id===s.id)).map(store=>{const quotes=['Uber Direct','DoorDash Drive','Instacart'].map((partner,i)=>({partner,fee:5+i*2,etaMin:30+i*10,distanceKm:3}));return {store,quotes,best:quotes[0]};});const deliveryTotal=groups.length*5;return {stores:groups,subtotal,deliveryTotal,total:subtotal+deliveryTotal};},checkout:async()=>{throw new Error('Demo only: no payment or delivery order was submitted.');}};
 
 export const krogerApi={catalogStatus:()=>request('kroger/catalog-status'),status:()=>request('kroger/status'),locations:zip=>request('kroger/locations?'+new URLSearchParams({zip})),products:(location,term)=>request('kroger/products?'+new URLSearchParams({location,term})),authorize:()=>request('kroger/authorize','POST'),disconnect:()=>request('kroger/disconnect','POST'),cart:(items,environment)=>request('kroger/cart','PUT',{items,environment})};
+
+
+export const flyerApi={
+ offers:zip=>request('flyers/offers?'+new URLSearchParams({zip})),
+ status:()=>request('flyers/admin/status'),
+ list:()=>request('flyers/admin'),
+ upload:body=>request('flyers/admin/upload','POST',body),
+ update:(id,body)=>request('flyers/admin/'+encodeURIComponent(id),'PUT',body),
+ source:async id=>{
+  const r=await fetch('/api/account/flyers/admin/'+encodeURIComponent(id)+'/source',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
+  if(!r.ok)throw Error('Unable to download source flyer.');
+  return r.blob();
+ }
+};

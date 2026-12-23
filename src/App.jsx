@@ -7,8 +7,10 @@ import WeeklyEssentials from './components/WeeklyEssentials.jsx';
 import WeeklyBudget from './components/WeeklyBudget.jsx';
 import AuthModal from './components/AuthModal.jsx';
 import KrogerShopping from './components/KrogerShopping.jsx';
+import {FlyerAdmin,WeeklyFlyers} from './components/Flyers.jsx';
 
 export default function App() {
+  const [flyerAdmin,setFlyerAdmin]=useState(()=>new URLSearchParams(window.location.search).get('flyerAdmin')==='1');
   const [user, setUser] = useState(null);
   const [stores, setStores] = useState([]);
   const [query, setQuery] = useState('');
@@ -105,10 +107,12 @@ export default function App() {
         </div>
       </header>
 
+      {flyerAdmin?<FlyerAdmin account={user?.id||null} onSignIn={()=>setShowAuth(true)} onBack={()=>{setFlyerAdmin(false);history.replaceState(null,'',window.location.pathname);}}/>:<>
       <section className="hero"><div><span className="eyebrow">YOUR SMART GROCERY COMPANION</span><h2>Save time.<br/>Save money.</h2><p>Combine your purchases from different grocery stores at the lowest available prices. Compare specials, build one shopping cart and explore delivery options.</p><button onClick={async()=>{if(!user)await onGuest();document.getElementById('shop').scrollIntoView({behavior:'smooth'});}}>Start shopping</button><small>Multiple stores. One cart. More savings.</small></div><svg viewBox="0 0 320 280" role="img" aria-label="Red apple with an analog clock"><defs><linearGradient id="apple" x2="1" y2="1"><stop stopColor="#ff6754"/><stop offset="1" stopColor="#a81223"/></linearGradient></defs><ellipse cx="160" cy="258" rx="100" ry="12" fill="#ded9c9"/><path d="M160 66 C89 22 25 78 43 155 C55 220 105 270 160 244 C215 270 265 220 277 155 C295 78 231 22 160 66Z" fill="url(#apple)"/><path d="M160 68 Q155 35 174 15" stroke="#79502d" strokeWidth="10" fill="none" strokeLinecap="round"/><path d="M170 47 Q210 0 259 25 Q226 65 170 47" fill="#368b36"/><circle cx="160" cy="155" r="75" fill="#e0d8c8"/><circle cx="160" cy="155" r="66" fill="#fffdf5"/>{Array.from({length:12},(_,i)=><line key={i} x1="160" y1="96" x2="160" y2="106" stroke="#283b30" strokeWidth="3" transform={'rotate('+i*30+' 160 155)'}/>)}<path d="M123 128 L160 155 L202 121" fill="none" stroke="#283b30" strokeWidth="7" strokeLinecap="round"/><circle cx="160" cy="155" r="6" fill="#b91e2d"/></svg></section>
       <section className="grocery-gallery" aria-label="Everyday grocery essentials"><h2>Your everyday essentials</h2><p>Multiple stores. One cart.</p><div className="grocery-gallery-grid"><figure><img src="/images/milk.svg" alt="Milk" width="240" height="170"/><figcaption>Milk</figcaption></figure><figure><img src="/images/orange-juice.svg" alt="Orange Juice" width="240" height="170"/><figcaption>Orange Juice</figcaption></figure><figure><img src="/images/bread.svg" alt="Bread" width="240" height="170"/><figcaption>Bread</figcaption></figure><figure><img src="/images/produce.svg" alt="Fresh Produce" width="240" height="170"/><figcaption>Fresh Produce</figcaption></figure><figure><img src="/images/cart.svg" alt="Shopping Cart" width="240" height="170"/><figcaption>Shopping Cart</figcaption></figure></div></section>
       <section className="amazon-source" aria-labelledby="amazon-title"><h2 id="amazon-title">Shop Amazon — Grocery &amp; Delivery</h2><p>Shop pantry essentials, fresh groceries and recurring purchases directly on Amazon.</p><p><small>As an Amazon Associate I earn from qualifying purchases.</small></p><div className="amazon-links"><a href="https://www.amazon.com/s?k=grocery&amp;tag=grochr-20" target="_blank" rel="noopener noreferrer">Shop Amazon Grocery</a><a href="https://www.amazon.com/amazonfresh?tag=grochr-20" target="_blank" rel="noopener noreferrer">Shop Amazon Fresh</a><a href="https://www.amazon.com/subscribeandsave?tag=grochr-20" target="_blank" rel="noopener noreferrer">Explore Subscribe &amp; Save</a></div><small>Amazon determines prices, availability, delivery eligibility and fees at your address. Purchases are completed separately on Amazon.</small></section>
       <KrogerShopping accountId={user?.id||null} account={Boolean(user?.id)} onSignIn={()=>setShowAuth(true)}/>
+      <WeeklyFlyers/>
       <WeeklyBudget onOrder={orderWeekly}/>
       <WeeklyEssentials key={user?.id||'guest'} account={Boolean(user?.id)} onOrder={orderWeekly}/>
       <p className="banner">Demo mode — sample grocery prices and delivery estimates. No live orders or payments.</p><section className="controls" id="shop">
@@ -139,6 +143,9 @@ export default function App() {
         ))}
         {user && !compare.length && <p className="empty">No products match your search.</p>}
       </main>
+
+      <footer className="flyer-admin-link"><button onClick={()=>{setFlyerAdmin(true);history.replaceState(null,'','?flyerAdmin=1');window.scrollTo(0,0);}}>Flyer administration</button></footer>
+      </>}
 
       {showCart && (
         <CartDrawer
